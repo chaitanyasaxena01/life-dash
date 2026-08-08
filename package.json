@@ -1,0 +1,36 @@
+{
+  "name": "life-dash",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal analytics platform — aggregate activity, visualize patterns, generate AI insights",
+  "author": "Chaitanya Saxena",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chaitanyasaxena01/life-dash.git"
+  },
+  "homepage": "https://github.com/chaitanyasaxena01/life-dash#readme",
+  "bugs": {
+    "url": "https://github.com/chaitanyasaxena01/life-dash/issues"
+  },
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "test": "turbo test",
+    "typecheck": "turbo typecheck",
+    "db:generate": "turbo db:generate",
+    "db:push": "turbo db:push",
+    "db:migrate": "turbo db:migrate",
+    "db:seed": "turbo db:seed",
+    "db:studio": "pnpm --filter @life-dash/db studio"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3"
+  },
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=20"
+  }
+}
