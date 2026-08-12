@@ -60,8 +60,8 @@ export function SettingsClient({
           <p>
             <strong className="text-foreground">Activity Score</strong> is a
             transparent 0–100 heuristic based on event volume, active days,
-            consistency, and category diversity. It is not a productivity score
-            and is not scientifically validated.
+            consistency, category diversity, and recorded duration when present.
+            It is not a productivity score and is not scientifically validated.
           </p>
           <p>
             GitHub commits are discrete events. The app never claims commit count

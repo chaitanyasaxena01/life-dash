@@ -69,4 +69,17 @@ describe("buildAnalyticsSnapshot", () => {
     const snap = buildAnalyticsSnapshot(events, range);
     expect(snap.peakHours).not.toBeNull();
   });
+
+  it("includes recorded duration in the snapshot and score", () => {
+    const snap = buildAnalyticsSnapshot(events, range);
+    expect(snap.totalDurationSeconds).toBe(3600);
+  });
+
+  it("buckets hours in the requested time zone", () => {
+    const snap = buildAnalyticsSnapshot(events, range, undefined, "Asia/Kolkata");
+    // 10:00 UTC = 15:30 IST; 11:00 UTC = 16:30 IST
+    expect(snap.hourlyActivity["15"]).toBe(1);
+    expect(snap.hourlyActivity["16"]).toBe(1);
+    expect(snap.hourlyActivity["10"]).toBeUndefined();
+  });
 });

@@ -53,7 +53,10 @@ Life Dashboard answers five questions at a glance:
 ```
 
 **V1 sources:** GitHub · Manual  
-**Designed for later:** Spotify, Calendar, Browser, VS Code, YouTube, Notion, Slack
+**Designed for later:** Spotify, Calendar, Browser, VS Code, YouTube, Notion, Slack  
+
+Date ranges and hour buckets use the **browser time zone** (`?tz=Asia/Kolkata`).  
+GitHub sync prefers the **Search API** (with a per-repo fallback) so a 90-day import is a handful of requests, not one per repository.
 
 All sources normalize into a single `ActivityEvent` model with idempotent imports  
 (`userId` + `source` + `externalId`).
@@ -218,8 +221,11 @@ ActivityEvent {
 A transparent 0–100 heuristic (not a “productivity score”):
 
 ```text
-volume + active days + consistency + category diversity → clamp(0, 100)
+volume + active days + consistency + category diversity + recorded duration → clamp(0, 100)
 ```
+
+Duration is a bonus only when `durationSeconds` exists (manual / timed sources).  
+Missing duration is not a penalty. GitHub commits still count as events, not hours.
 
 See `apps/web/src/domain/scoring/activityScore.ts`.
 
@@ -239,7 +245,7 @@ See `apps/web/src/domain/scoring/activityScore.ts`.
 1. Create a Neon (or Supabase) Postgres database  
 2. Deploy `apps/web` to Vercel  
 3. Set production env vars (`DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL`, GitHub OAuth, optional `OPENAI_API_KEY`)  
-4. Run `pnpm db:push` (or migrations) against production  
+4. Run `pnpm db:migrate` (or `pnpm db:push`) against production  
 
 Root directory for Vercel: `apps/web` (or configure monorepo build with Turbo).
 

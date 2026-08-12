@@ -118,8 +118,14 @@ export async function updateManualActivity(
       },
     });
 
+    const days = [existing.startedAt, startedAt];
+    const start = startOfDay(new Date(Math.min(...days.map((d) => d.getTime()))));
+    const end = endOfDay(new Date(Math.max(...days.map((d) => d.getTime()))));
+    await rebuildDailySummaries(userId, { start, end });
+
     revalidatePath("/dashboard");
     revalidatePath("/timeline");
+    revalidatePath("/analytics");
     return { success: true, data: { id } };
   } catch (e) {
     if (e instanceof AuthRequiredError) {
@@ -134,9 +140,20 @@ export async function removeManualActivity(
 ): Promise<ActionResult<null>> {
   try {
     const userId = await requireUserId();
+    const existing = await prisma.activityEvent.findFirst({
+      where: { id, userId, source: "manual" },
+      select: { startedAt: true },
+    });
     await deleteEvent(userId, id);
+    if (existing) {
+      await rebuildDailySummaries(userId, {
+        start: startOfDay(existing.startedAt),
+        end: endOfDay(existing.startedAt),
+      });
+    }
     revalidatePath("/dashboard");
     revalidatePath("/timeline");
+    revalidatePath("/analytics");
     return { success: true, data: null };
   } catch (e) {
     if (e instanceof AuthRequiredError) {

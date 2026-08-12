@@ -1,8 +1,17 @@
 import { prisma } from "@/lib/db";
 import type { AnalyticsSnapshot, ActivityCategory, DateRange } from "@life-dash/shared";
 import { ACTIVITY_CATEGORIES } from "@life-dash/shared";
-import { previousPeriod, formatDayKey, daysInRange } from "@/lib/dates";
-import { computeActivityScore } from "@/domain/scoring/activityScore";
+import {
+  previousPeriod,
+  formatDayKey,
+  daysInRange,
+  hourKey,
+  utcDateFromDayKey,
+} from "@/lib/dates";
+import {
+  computeActivityScore,
+  computeDailyActivityScore,
+} from "@/domain/scoring/activityScore";
 import { differenceInCalendarDays } from "date-fns";
 
 type EventRow = {
@@ -46,7 +55,8 @@ export async function fetchEventsInRange(
 export function buildAnalyticsSnapshot(
   events: EventRow[],
   range: DateRange,
-  previousEvents?: EventRow[]
+  previousEvents?: EventRow[],
+  timeZone = "UTC"
 ): AnalyticsSnapshot {
   const categoryBreakdown: Record<string, number> = {};
   const sourceBreakdown: Record<string, number> = {};
@@ -54,16 +64,18 @@ export function buildAnalyticsSnapshot(
   const hourlyActivity: Record<string, number> = {};
   const dailyMap = new Map<string, number>();
   const repoMap = new Map<string, number>();
+  let totalDurationSeconds = 0;
 
   for (const e of events) {
     categoryBreakdown[e.category] = (categoryBreakdown[e.category] ?? 0) + 1;
     sourceBreakdown[e.source] = (sourceBreakdown[e.source] ?? 0) + 1;
     typeBreakdown[e.type] = (typeBreakdown[e.type] ?? 0) + 1;
+    totalDurationSeconds += e.durationSeconds ?? 0;
 
-    const hour = e.startedAt.getHours().toString().padStart(2, "0");
+    const hour = hourKey(e.startedAt, timeZone);
     hourlyActivity[hour] = (hourlyActivity[hour] ?? 0) + 1;
 
-    const day = formatDayKey(e.startedAt);
+    const day = formatDayKey(e.startedAt, timeZone);
     dailyMap.set(day, (dailyMap.get(day) ?? 0) + 1);
 
     const repo = repositoryFromMeta(e.metadata);
@@ -71,7 +83,7 @@ export function buildAnalyticsSnapshot(
   }
 
   // Fill all days in range
-  const allDays = daysInRange(range.start, range.end);
+  const allDays = daysInRange(range.start, range.end, timeZone);
   const dailyActivity = allDays.map((date) => ({
     date,
     events: dailyMap.get(date) ?? 0,
@@ -89,6 +101,7 @@ export function buildAnalyticsSnapshot(
     activeDays,
     periodDays,
     uniqueCategories,
+    totalDurationSeconds,
   });
 
   const peakHours = computePeakHours(hourlyActivity);
@@ -141,6 +154,7 @@ export function buildAnalyticsSnapshot(
     sourceBreakdown,
     typeBreakdown,
     topRepositories,
+    totalDurationSeconds,
     activityScore,
     peakHours,
     activeDays,
@@ -190,17 +204,22 @@ function computePeakHours(
 
 export async function getAnalyticsSnapshot(
   userId: string,
-  range: DateRange
+  range: DateRange,
+  timeZone = "UTC"
 ): Promise<AnalyticsSnapshot> {
   const prev = previousPeriod(range);
   const [events, previousEvents] = await Promise.all([
     fetchEventsInRange(userId, range),
     fetchEventsInRange(userId, prev),
   ]);
-  return buildAnalyticsSnapshot(events, range, previousEvents);
+  return buildAnalyticsSnapshot(events, range, previousEvents, timeZone);
 }
 
-export async function getGitHubMetrics(userId: string, range: DateRange) {
+export async function getGitHubMetrics(
+  userId: string,
+  range: DateRange,
+  timeZone = "UTC"
+) {
   const events = await prisma.activityEvent.findMany({
     where: {
       userId,
@@ -235,7 +254,7 @@ export async function getGitHubMetrics(userId: string, range: DateRange) {
       .filter((r): r is string => Boolean(r))
   );
 
-  const daySet = new Set(events.map((e) => formatDayKey(e.startedAt)));
+  const daySet = new Set(events.map((e) => formatDayKey(e.startedAt, timeZone)));
   const activeDays = daySet.size;
 
   // Streaks based on all github events for user (not just range) for current streak
@@ -246,10 +265,10 @@ export async function getGitHubMetrics(userId: string, range: DateRange) {
     take: 5000,
   });
   const allDays = [
-    ...new Set(allGithubDays.map((e) => formatDayKey(e.startedAt))),
+    ...new Set(allGithubDays.map((e) => formatDayKey(e.startedAt, timeZone))),
   ].sort();
 
-  const { currentStreak, longestStreak } = computeStreaks(allDays);
+  const { currentStreak, longestStreak } = computeStreaks(allDays, timeZone);
 
   return {
     commits,
@@ -262,7 +281,10 @@ export async function getGitHubMetrics(userId: string, range: DateRange) {
   };
 }
 
-function computeStreaks(sortedDaysAsc: string[]): {
+function computeStreaks(
+  sortedDaysAsc: string[],
+  timeZone = "UTC"
+): {
   currentStreak: number;
   longestStreak: number;
 } {
@@ -273,8 +295,8 @@ function computeStreaks(sortedDaysAsc: string[]): {
   let longest = 1;
   let run = 1;
   for (let i = 1; i < sortedDaysAsc.length; i++) {
-    const prev = new Date(sortedDaysAsc[i - 1]!);
-    const curr = new Date(sortedDaysAsc[i]!);
+    const prev = utcDateFromDayKey(sortedDaysAsc[i - 1]!);
+    const curr = utcDateFromDayKey(sortedDaysAsc[i]!);
     const diff = Math.round(
       (curr.getTime() - prev.getTime()) / (24 * 60 * 60 * 1000)
     );
@@ -286,9 +308,12 @@ function computeStreaks(sortedDaysAsc: string[]): {
     }
   }
 
-  // Current streak: walk back from today/yesterday
-  const today = formatDayKey(new Date());
-  const yesterday = formatDayKey(new Date(Date.now() - 86400000));
+  // Current streak: walk back from today/yesterday in the user time zone
+  const today = formatDayKey(new Date(), timeZone);
+  const yesterday = formatDayKey(
+    new Date(Date.now() - 86400000),
+    timeZone
+  );
   const daySet = new Set(sortedDaysAsc);
   let current = 0;
   let cursor =
@@ -297,9 +322,9 @@ function computeStreaks(sortedDaysAsc: string[]): {
   if (cursor) {
     while (daySet.has(cursor)) {
       current++;
-      const d = new Date(cursor);
-      d.setDate(d.getDate() - 1);
-      cursor = formatDayKey(d);
+      const d = utcDateFromDayKey(cursor);
+      d.setUTCDate(d.getUTCDate() - 1);
+      cursor = formatDayKey(d, "UTC");
     }
   }
 
@@ -327,7 +352,7 @@ export function categoryStatsFromSnapshot(
   }).filter((c) => c.count > 0 || (c.changePercent != null && c.changePercent !== 0));
 }
 
-/** Rebuild DailySummary rows for a user over a date range. */
+/** Rebuild DailySummary rows for a user over a date range (UTC calendar days). */
 export async function rebuildDailySummaries(
   userId: string,
   range: DateRange
@@ -336,32 +361,57 @@ export async function rebuildDailySummaries(
   const byDay = new Map<string, EventRow[]>();
 
   for (const e of events) {
-    const key = formatDayKey(e.startedAt);
+    const key = formatDayKey(e.startedAt, "UTC");
     const list = byDay.get(key) ?? [];
     list.push(e);
     byDay.set(key, list);
   }
 
+  const allDays = daysInRange(range.start, range.end, "UTC");
   let count = 0;
-  for (const [day, dayEvents] of byDay) {
-    const date = new Date(day + "T00:00:00.000Z");
+
+  for (const day of allDays) {
+    const dayEvents = byDay.get(day) ?? [];
+    const date = utcDateFromDayKey(day);
+
+    if (dayEvents.length === 0) {
+      await prisma.dailySummary.deleteMany({
+        where: { userId, date },
+      });
+      continue;
+    }
+
     const byCat = (cat: string) =>
       dayEvents.filter((e) => e.category === cat).length;
     const sources = new Set(dayEvents.map((e) => e.source));
     const cats = new Set(dayEvents.map((e) => e.category));
+    const totalDurationSeconds = dayEvents.reduce(
+      (sum, e) => sum + (e.durationSeconds ?? 0),
+      0
+    );
 
-    const activityScore = computeActivityScore({
-      eventCount: dayEvents.length,
-      activeDays: 1,
-      periodDays: 1,
-      uniqueCategories: cats.size,
-    });
+    const activityScore = computeDailyActivityScore(
+      dayEvents.length,
+      cats.size,
+      sources.size,
+      totalDurationSeconds
+    );
 
     const hourly: Record<string, number> = {};
     for (const e of dayEvents) {
-      const h = e.startedAt.getHours().toString().padStart(2, "0");
+      const h = hourKey(e.startedAt, "UTC");
       hourly[h] = (hourly[h] ?? 0) + 1;
     }
+
+    const categoryBreakdown = Object.fromEntries(
+      [...cats].map((c) => [c, byCat(c)])
+    );
+    const sourceBreakdown = Object.fromEntries(
+      [...sources].map((s) => [
+        s,
+        dayEvents.filter((e) => e.source === s).length,
+      ])
+    );
 
     await prisma.dailySummary.upsert({
       where: { userId_date: { userId, date } },
@@ -378,16 +428,10 @@ export async function rebuildDailySummaries(
         otherEvents: byCat("other"),
         activeSources: sources.size,
         activityScore,
-        categoryBreakdown: Object.fromEntries(
-          [...cats].map((c) => [c, byCat(c)])
-        ),
+        categoryBreakdown,
         hourlyBreakdown: hourly,
-        sourceBreakdown: Object.fromEntries(
-          [...sources].map((s) => [
-            s,
-            dayEvents.filter((e) => e.source === s).length,
-          ])
-        ),
+        sourceBreakdown,
+        metadata: { totalDurationSeconds },
       },
       update: {
         totalEvents: dayEvents.length,
@@ -400,19 +444,64 @@ export async function rebuildDailySummaries(
         otherEvents: byCat("other"),
         activeSources: sources.size,
         activityScore,
-        categoryBreakdown: Object.fromEntries(
-          [...cats].map((c) => [c, byCat(c)])
-        ),
+        categoryBreakdown,
         hourlyBreakdown: hourly,
-        sourceBreakdown: Object.fromEntries(
-          [...sources].map((s) => [
-            s,
-            dayEvents.filter((e) => e.source === s).length,
-          ])
-        ),
+        sourceBreakdown,
+        metadata: { totalDurationSeconds },
       },
     });
     count++;
   }
   return count;
+}
+
+/** Daily series from the rollup table. Rebuilds if totals drift from events. */
+export async function getDailySeries(
+  userId: string,
+  range: DateRange,
+  timeZone = "UTC"
+): Promise<Array<{ date: string; events: number }>> {
+  const events = await fetchEventsInRange(userId, range);
+  const expected = events.length;
+
+  if (timeZone === "UTC") {
+    const summaries = await prisma.dailySummary.findMany({
+      where: {
+        userId,
+        date: { gte: range.start, lte: range.end },
+      },
+      select: { date: true, totalEvents: true },
+    });
+    const rolled = summaries.reduce((sum, row) => sum + row.totalEvents, 0);
+    if (rolled !== expected) {
+      await rebuildDailySummaries(userId, range);
+    }
+    const fresh =
+      rolled === expected
+        ? summaries
+        : await prisma.dailySummary.findMany({
+            where: {
+              userId,
+              date: { gte: range.start, lte: range.end },
+            },
+            select: { date: true, totalEvents: true },
+          });
+    const byDay = new Map(
+      fresh.map((row) => [formatDayKey(row.date, "UTC"), row.totalEvents])
+    );
+    return daysInRange(range.start, range.end, "UTC").map((date) => ({
+      date,
+      events: byDay.get(date) ?? 0,
+    }));
+  }
+
+  const dailyMap = new Map<string, number>();
+  for (const e of events) {
+    const key = formatDayKey(e.startedAt, timeZone);
+    dailyMap.set(key, (dailyMap.get(key) ?? 0) + 1);
+  }
+  return daysInRange(range.start, range.end, timeZone).map((date) => ({
+    date,
+    events: dailyMap.get(date) ?? 0,
+  }));
 }

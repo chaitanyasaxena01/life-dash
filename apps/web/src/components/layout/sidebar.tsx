@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   LayoutDashboard,
   GitBranch,
@@ -13,8 +13,8 @@ import {
   Menu,
   X,
 } from "lucide-react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { useUIStore } from "@/store/uiStore";
 import { Button } from "@/components/ui/button";
 
 const NAV = [
@@ -28,7 +28,18 @@ const NAV = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { sidebarOpen, setSidebarOpen } = useUIStore();
+  const searchParams = useSearchParams();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const sharedQuery = (() => {
+    const params = new URLSearchParams();
+    const range = searchParams.get("range");
+    const tz = searchParams.get("tz");
+    if (range) params.set("range", range);
+    if (tz) params.set("tz", tz);
+    const value = params.toString();
+    return value ? `?${value}` : "";
+  })();
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
@@ -39,7 +50,7 @@ export function Sidebar() {
         return (
           <Link
             key={item.href}
-            href={item.href}
+            href={`${item.href}${sharedQuery}`}
             onClick={() => setSidebarOpen(false)}
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",

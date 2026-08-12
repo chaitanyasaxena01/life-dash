@@ -43,6 +43,42 @@ describe("computeActivityScore", () => {
     expect(high).toBeGreaterThan(low);
     expect(high).toBeLessThanOrEqual(100);
   });
+
+  it("gives a bonus for recorded duration without requiring it", () => {
+    const withoutDuration = computeActivityScore({
+      eventCount: 4,
+      activeDays: 2,
+      periodDays: 7,
+      uniqueCategories: 2,
+      totalDurationSeconds: 0,
+    });
+    const withDuration = computeActivityScore({
+      eventCount: 4,
+      activeDays: 2,
+      periodDays: 7,
+      uniqueCategories: 2,
+      totalDurationSeconds: 3 * 3600,
+    });
+    expect(withDuration).toBeGreaterThan(withoutDuration);
+    expect(withDuration - withoutDuration).toBeLessThanOrEqual(10);
+  });
+
+  it("does not treat missing duration as a penalty versus the base formula", () => {
+    const omitted = computeActivityScore({
+      eventCount: 4,
+      activeDays: 2,
+      periodDays: 7,
+      uniqueCategories: 2,
+    });
+    const zero = computeActivityScore({
+      eventCount: 4,
+      activeDays: 2,
+      periodDays: 7,
+      uniqueCategories: 2,
+      totalDurationSeconds: 0,
+    });
+    expect(omitted).toBe(zero);
+  });
 });
 
 describe("computeDailyActivityScore", () => {

@@ -1,5 +1,4 @@
 import OpenAI from "openai";
-import { createHash } from "crypto";
 import { prisma } from "@/lib/db";
 import {
   AIInsightOutputSchema,
@@ -10,13 +9,9 @@ import { previousPeriod } from "@/lib/dates";
 import type { DateRange } from "@life-dash/shared";
 import { INSIGHT_SYSTEM_PROMPT, buildInsightUserPrompt } from "./prompt";
 import { hasOpenAI } from "@/lib/env";
+import { hashSnapshot } from "@/lib/stableJson";
 
-export function hashSnapshot(snapshot: AnalyticsSnapshot): string {
-  return createHash("sha256")
-    .update(JSON.stringify(snapshot))
-    .digest("hex")
-    .slice(0, 16);
-}
+export { hashSnapshot };
 
 /**
  * Generate AI insights from an analytics snapshot.
@@ -24,7 +19,8 @@ export function hashSnapshot(snapshot: AnalyticsSnapshot): string {
  */
 export async function generateInsights(
   userId: string,
-  range: DateRange
+  range: DateRange,
+  timeZone = "UTC"
 ): Promise<{
   insights: Array<{
     id: string;
@@ -39,7 +35,7 @@ export async function generateInsights(
   cached: boolean;
   error?: string;
 }> {
-  const snapshot = await getAnalyticsSnapshot(userId, range);
+  const snapshot = await getAnalyticsSnapshot(userId, range, timeZone);
   const snapshotHash = hashSnapshot(snapshot);
 
   // Return existing insights for same range+hash (avoid regen on every load)
@@ -86,7 +82,7 @@ export async function generateInsights(
 
   try {
     const prevRange = previousPeriod(range);
-    const prevSnapshot = await getAnalyticsSnapshot(userId, prevRange);
+    const prevSnapshot = await getAnalyticsSnapshot(userId, prevRange, timeZone);
 
     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
     const completion = await openai.chat.completions.create({

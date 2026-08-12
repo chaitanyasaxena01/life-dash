@@ -129,6 +129,7 @@ export const AnalyticsSnapshotSchema = z.object({
       events: z.number(),
     })
   ),
+  totalDurationSeconds: z.number().default(0),
   activityScore: z.number(),
   peakHours: z.object({
     start: z.number(),

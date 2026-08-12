@@ -87,53 +87,61 @@ export async function upsertNormalizedEvents(
 ): Promise<{ created: number; updated: number }> {
   let created = 0;
   let updated = 0;
+  const chunkSize = 25;
 
-  for (const event of events) {
-    const metadata = (event.metadata ?? undefined) as
-      | Prisma.InputJsonValue
-      | undefined;
-    const result = await prisma.activityEvent.upsert({
-      where: {
-        userId_source_externalId: {
-          userId,
-          source: event.source,
-          externalId: event.externalId,
-        },
-      },
-      create: {
-        userId,
-        source: event.source,
-        type: event.type,
-        title: event.title,
-        description: event.description,
-        url: event.url,
-        category: event.category,
-        startedAt: event.startedAt,
-        endedAt: event.endedAt,
-        durationSeconds: event.durationSeconds,
-        metadata,
-        externalId: event.externalId,
-      },
-      update: {
-        title: event.title,
-        description: event.description,
-        url: event.url,
-        category: event.category,
-        startedAt: event.startedAt,
-        endedAt: event.endedAt,
-        durationSeconds: event.durationSeconds,
-        metadata,
-        type: event.type,
-      },
-    });
+  for (let i = 0; i < events.length; i += chunkSize) {
+    const chunk = events.slice(i, i + chunkSize);
+    const results = await Promise.all(
+      chunk.map((event) => {
+        const metadata = (event.metadata ?? undefined) as
+          | Prisma.InputJsonValue
+          | undefined;
+        return prisma.activityEvent.upsert({
+          where: {
+            userId_source_externalId: {
+              userId,
+              source: event.source,
+              externalId: event.externalId,
+            },
+          },
+          create: {
+            userId,
+            source: event.source,
+            type: event.type,
+            title: event.title,
+            description: event.description,
+            url: event.url,
+            category: event.category,
+            startedAt: event.startedAt,
+            endedAt: event.endedAt,
+            durationSeconds: event.durationSeconds,
+            metadata,
+            externalId: event.externalId,
+          },
+          update: {
+            title: event.title,
+            description: event.description,
+            url: event.url,
+            category: event.category,
+            startedAt: event.startedAt,
+            endedAt: event.endedAt,
+            durationSeconds: event.durationSeconds,
+            metadata,
+            type: event.type,
+          },
+        });
+      })
+    );
 
-    // Prisma upsert doesn't tell create vs update easily — use createdAt ≈ updatedAt heuristic
-    if (
-      Math.abs(result.createdAt.getTime() - result.updatedAt.getTime()) < 2000
-    ) {
-      created++;
-    } else {
-      updated++;
+    for (const result of results) {
+      // Prisma upsert doesn't tell create vs update easily — use createdAt ≈ updatedAt heuristic
+      if (
+        Math.abs(result.createdAt.getTime() - result.updatedAt.getTime()) < 2000
+      ) {
+        created++;
+      } else {
+        updated++;
+      }
     }
   }
 

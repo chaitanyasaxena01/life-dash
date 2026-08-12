@@ -1,8 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
 import type { DateRangePreset } from "@life-dash/shared";
-import { getAnalyticsData } from "@/app/actions/analytics";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import {
   ActivityOverTimeChart,
@@ -12,38 +10,20 @@ import {
 } from "@/components/dashboard/activity-chart";
 import { GitHubMetrics } from "@/components/dashboard/github-metrics";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BarChart3 } from "lucide-react";
 import { format, parseISO } from "date-fns";
+import type { DashboardViewData } from "@/components/dashboard/dashboard-client";
 
-type AnalyticsData = Extract<
-  Awaited<ReturnType<typeof getAnalyticsData>>,
-  { success: true }
->["data"];
-
-export function AnalyticsClient() {
-  const [preset, setPreset] = useState<DateRangePreset>("this_week");
-  const [data, setData] = useState<AnalyticsData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  const load = useCallback((p: DateRangePreset) => {
-    startTransition(async () => {
-      setError(null);
-      const result = await getAnalyticsData({ preset: p });
-      if (!result.success) {
-        setError(result.error);
-        return;
-      }
-      setData(result.data);
-    });
-  }, []);
-
-  useEffect(() => {
-    load(preset);
-  }, [preset, load]);
-
+export function AnalyticsClient({
+  preset,
+  data,
+  error,
+}: {
+  preset: DateRangePreset;
+  data: DashboardViewData | null;
+  error?: string;
+}) {
   const rangeLabel = data
     ? `${format(parseISO(data.range.start), "MMM d")} – ${format(parseISO(data.range.end), "MMM d, yyyy")}`
     : undefined;
@@ -57,11 +37,7 @@ export function AnalyticsClient() {
             Patterns across categories, days, and hours
           </p>
         </div>
-        <DateRangeSelector
-          value={preset}
-          onChange={setPreset}
-          rangeLabel={rangeLabel}
-        />
+        <DateRangeSelector value={preset} rangeLabel={rangeLabel} />
       </div>
 
       {error && (
@@ -70,12 +46,7 @@ export function AnalyticsClient() {
         </div>
       )}
 
-      {pending && !data ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          <Skeleton className="h-72" />
-          <Skeleton className="h-72" />
-        </div>
-      ) : data && data.totalEvents === 0 ? (
+      {data && data.totalEvents === 0 ? (
         <EmptyState
           icon={BarChart3}
           title="No analytics yet"
@@ -104,14 +75,14 @@ export function AnalyticsClient() {
             <ActivityOverTimeChart data={data.dailyActivity} />
             <ActivityByDayChart data={data.dailyActivity} />
             <HourlyHeatmap
-              hourly={data.hourlyActivity}
+              hourly={data.hourlyActivity ?? {}}
               daily={data.dailyActivity}
             />
           </div>
 
           <GitHubMetrics metrics={data.githubMetrics} />
 
-          {data.topRepositories.length > 0 && (
+          {(data.topRepositories?.length ?? 0) > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -120,7 +91,7 @@ export function AnalyticsClient() {
               </CardHeader>
               <CardContent>
                 <ul className="space-y-2">
-                  {data.topRepositories.map((repo) => {
+                  {data.topRepositories!.map((repo) => {
                     const pct = Math.round(
                       (repo.events / Math.max(1, data.totalEvents)) * 100
                     );
@@ -144,9 +115,9 @@ export function AnalyticsClient() {
           )}
 
           <p className="text-xs text-muted-foreground">
-            Note: GitHub commits are discrete events. Charts show event counts,
-            not estimated coding hours, unless a duration is recorded (manual
-            activities).
+            Hours are shown in {data.range.timeZone}. GitHub commits are
+            discrete events — charts show counts, not coding hours, unless a
+            duration is recorded.
           </p>
         </>
       ) : null}

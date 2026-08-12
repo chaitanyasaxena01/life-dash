@@ -10,7 +10,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Github,
   RefreshCw,
@@ -35,7 +34,7 @@ const FUTURE = [
 
 const SYNC_STAGES = [
   "Connecting…",
-  "Fetching repositories…",
+  "Searching GitHub activity…",
   "Fetching commits…",
   "Fetching PRs…",
   "Fetching issues…",
@@ -43,16 +42,38 @@ const SYNC_STAGES = [
   "Saving events…",
 ];
 
-export function SourcesClient() {
-  const [loading, setLoading] = useState(true);
-  const [githubLinked, setGithubLinked] = useState(false);
-  const [eventCount, setEventCount] = useState(0);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-  const [status, setStatus] = useState<string>("disconnected");
+type SourcesPayload = Extract<
+  Awaited<ReturnType<typeof getConnectedSources>>,
+  { success: true }
+>["data"];
+
+export function SourcesClient({
+  initial,
+  error: initialError,
+}: {
+  initial: SourcesPayload | null;
+  error?: string;
+}) {
+  const [githubLinked, setGithubLinked] = useState(
+    initial?.githubLinked ?? false
+  );
+  const [eventCount, setEventCount] = useState(initial?.githubEventCount ?? 0);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => {
+    return (
+      initial?.sources.find((s) => s.source === "github")?.lastSyncedAt ?? null
+    );
+  });
+  const [status, setStatus] = useState<string>(() => {
+    const gh = initial?.sources.find((s) => s.source === "github");
+    return (
+      gh?.status ??
+      (initial?.githubLinked ? "connected" : "disconnected")
+    );
+  });
   const [syncing, startSync] = useTransition();
   const [stageIdx, setStageIdx] = useState(0);
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError ?? null);
 
   const applySources = useCallback(
     (result: Awaited<ReturnType<typeof getConnectedSources>>) => {
@@ -64,18 +85,10 @@ export function SourcesClient() {
           gh?.status ??
             (result.data.githubLinked ? "connected" : "disconnected")
         );
-        const synced = gh?.lastSyncedAt;
-        setLastSyncedAt(
-          synced
-            ? typeof synced === "string"
-              ? synced
-              : synced.toISOString()
-            : null
-        );
+        setLastSyncedAt(gh?.lastSyncedAt ?? null);
       } else {
         setError(result.error);
       }
-      setLoading(false);
     },
     []
   );
@@ -83,17 +96,6 @@ export function SourcesClient() {
   const load = useCallback(async () => {
     const result = await getConnectedSources();
     applySources(result);
-  }, [applySources]);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const result = await getConnectedSources();
-      if (!cancelled) applySources(result);
-    })();
-    return () => {
-      cancelled = true;
-    };
   }, [applySources]);
 
   // Stage progress while syncing (interval only; idx reset happens in handleSync)
@@ -129,15 +131,6 @@ export function SourcesClient() {
       await disconnectGitHub();
       await load();
     });
-  }
-
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-48" />
-        <Skeleton className="h-40" />
-      </div>
-    );
   }
 
   return (

@@ -3,6 +3,8 @@
  * Access tokens come from Auth.js Account table — never exposed to client.
  */
 
+import type { GitHubSearchCommit, GitHubSearchIssue } from "./search";
+
 export class GitHubApiError extends Error {
   constructor(
     message: string,
@@ -117,13 +119,14 @@ export class GitHubClient {
     options: { author?: string; since?: string; perPage?: number } = {}
   ): Promise<GitHubCommit[]> {
     const params = new URLSearchParams();
-    params.set("per_page", String(options.perPage ?? 50));
+    params.set("per_page", String(options.perPage ?? 100));
     if (options.author) params.set("author", options.author);
     if (options.since) params.set("since", options.since);
 
     try {
-      return await this.request<GitHubCommit[]>(
-        `/repos/${owner}/${repo}/commits?${params}`
+      return await this.paginate<GitHubCommit>(
+        `/repos/${owner}/${repo}/commits?${params}`,
+        3
       );
     } catch (e) {
       // Empty repos or access issues — skip
@@ -140,8 +143,9 @@ export class GitHubClient {
     state: "open" | "closed" | "all" = "all"
   ): Promise<GitHubPull[]> {
     try {
-      return await this.request<GitHubPull[]>(
-        `/repos/${owner}/${repo}/pulls?state=${state}&per_page=50&sort=updated&direction=desc`
+      return await this.paginate<GitHubPull>(
+        `/repos/${owner}/${repo}/pulls?state=${state}&per_page=100&sort=updated&direction=desc`,
+        3
       );
     } catch (e) {
       if (e instanceof GitHubApiError && e.status === 404) return [];
@@ -155,8 +159,9 @@ export class GitHubClient {
     state: "open" | "closed" | "all" = "all"
   ): Promise<GitHubIssue[]> {
     try {
-      const issues = await this.request<GitHubIssue[]>(
-        `/repos/${owner}/${repo}/issues?state=${state}&per_page=50&sort=updated&direction=desc`
+      const issues = await this.paginate<GitHubIssue>(
+        `/repos/${owner}/${repo}/issues?state=${state}&per_page=100&sort=updated&direction=desc`,
+        3
       );
       // GitHub returns PRs in issues endpoint — filter them out
       return issues.filter((i) => !i.pull_request);
@@ -164,5 +169,65 @@ export class GitHubClient {
       if (e instanceof GitHubApiError && e.status === 404) return [];
       throw e;
     }
+  }
+
+  async searchCommits(
+    author: string,
+    sinceIso: string
+  ): Promise<GitHubSearchCommit[]> {
+    const since = sinceIso.slice(0, 10);
+    return this.searchPages<GitHubSearchCommit>(
+      `/search/commits?q=${encodeURIComponent(`author:${author} committer-date:>=${since}`)}&per_page=100`
+    );
+  }
+
+  async searchPullRequests(
+    author: string,
+    sinceIso: string
+  ): Promise<GitHubSearchIssue[]> {
+    const since = sinceIso.slice(0, 10);
+    return this.searchPages<GitHubSearchIssue>(
+      `/search/issues?q=${encodeURIComponent(`author:${author} type:pr created:>=${since}`)}&per_page=100`
+    );
+  }
+
+  async searchIssues(
+    author: string,
+    sinceIso: string
+  ): Promise<GitHubSearchIssue[]> {
+    const since = sinceIso.slice(0, 10);
+    return this.searchPages<GitHubSearchIssue>(
+      `/search/issues?q=${encodeURIComponent(`author:${author} type:issue created:>=${since}`)}&per_page=100`
+    );
+  }
+
+  private async paginate<T>(path: string, maxPages = 5): Promise<T[]> {
+    const items: T[] = [];
+    const hasQuery = path.includes("?");
+    const pageSizeMatch = path.match(/per_page=(\d+)/);
+    const pageSize = pageSizeMatch ? Number(pageSizeMatch[1]) : 100;
+    for (let page = 1; page <= maxPages; page++) {
+      const sep = hasQuery ? "&" : "?";
+      const url = path.includes("page=")
+        ? path
+        : `${path}${sep}page=${page}`;
+      const batch = await this.request<T[]>(url);
+      items.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return items;
+  }
+
+  private async searchPages<T>(path: string, maxPages = 10): Promise<T[]> {
+    const items: T[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      const data = await this.request<{ items?: T[]; incomplete_results?: boolean }>(
+        `${path}&page=${page}`
+      );
+      const batch = data.items ?? [];
+      items.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return items;
   }
 }

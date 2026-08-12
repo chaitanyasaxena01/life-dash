@@ -7,7 +7,7 @@ Thanks for your interest in improving Life Dashboard.
 1. Fork and clone the repository  
 2. Install dependencies with `pnpm install`  
 3. Copy `.env.example` → `.env`, `packages/db/.env`, and `apps/web/.env.local`  
-4. Run `pnpm db:generate && pnpm db:push && pnpm db:seed`  
+4. Run `pnpm db:generate && pnpm db:migrate` (or `pnpm db:push`) `&& pnpm db:seed`  
 5. Start the app with `pnpm dev`
 
 ## Before opening a PR

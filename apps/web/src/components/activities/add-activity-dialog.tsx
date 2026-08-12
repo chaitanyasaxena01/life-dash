@@ -23,9 +23,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ACTIVITY_CATEGORIES, CATEGORY_LABELS } from "@life-dash/shared";
+import { useRouter } from "next/navigation";
 import { createManualActivity } from "@/app/actions/activities";
 
 export function AddActivityDialog({ onCreated }: { onCreated?: () => void }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +72,8 @@ export function AddActivityDialog({ onCreated }: { onCreated?: () => void }) {
 
       reset();
       setOpen(false);
-      onCreated?.();
+      if (onCreated) onCreated();
+      else router.refresh();
     });
   }
 

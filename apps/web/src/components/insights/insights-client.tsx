@@ -1,16 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import type { DateRangePreset } from "@life-dash/shared";
-import {
-  generateInsightsAction,
-  getInsightsAction,
-} from "@/app/actions/insights";
+import { generateInsightsAction } from "@/app/actions/insights";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Sparkles, Loader2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
@@ -28,46 +25,27 @@ type Insight = {
   dateRangeEnd: string;
 };
 
-export function InsightsClient() {
-  const [preset, setPreset] = useState<DateRangePreset>("this_week");
-  const [insights, setInsights] = useState<Insight[]>([]);
-  const [error, setError] = useState<string | null>(null);
+export function InsightsClient({
+  preset,
+  timeZone,
+  insights,
+  error: initialError,
+}: {
+  preset: DateRangePreset;
+  timeZone: string;
+  insights: Insight[];
+  error?: string;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(initialError ?? null);
   const [info, setInfo] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [generating, startGenerate] = useTransition();
-
-  const load = useCallback(async () => {
-    const result = await getInsightsAction();
-    if (result.success) {
-      setInsights(result.data);
-    } else {
-      setError(result.error);
-    }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const result = await getInsightsAction();
-      if (cancelled) return;
-      if (result.success) {
-        setInsights(result.data);
-      } else {
-        setError(result.error);
-      }
-      setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   function handleGenerate() {
     setError(null);
     setInfo(null);
     startGenerate(async () => {
-      const result = await generateInsightsAction({ preset });
+      const result = await generateInsightsAction({ preset, timeZone });
       if (!result.success) {
         setError(result.error);
         return;
@@ -78,7 +56,7 @@ export function InsightsClient() {
       if (result.data.cached) {
         setInfo("Showing previously generated insights for this data snapshot.");
       }
-      await load();
+      router.refresh();
     });
   }
 
@@ -92,7 +70,7 @@ export function InsightsClient() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DateRangeSelector value={preset} onChange={setPreset} />
+          <DateRangeSelector value={preset} />
           <Button onClick={handleGenerate} disabled={generating}>
             {generating ? (
               <>
@@ -128,12 +106,7 @@ export function InsightsClient() {
         </div>
       )}
 
-      {loading ? (
-        <div className="space-y-3">
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-        </div>
-      ) : insights.length === 0 ? (
+      {insights.length === 0 ? (
         <EmptyState
           icon={Sparkles}
           title="No insights yet"
