@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUserId, AuthRequiredError } from "@/lib/auth";
-import { resolveDateRange } from "@/lib/dates";
+import { parseTimeZone, resolveDateRange } from "@/lib/dates";
 import { generateInsights, listInsights } from "@/domain/insights/generate";
 import type { DateRangePreset } from "@life-dash/shared";
 
@@ -10,17 +10,21 @@ export async function generateInsightsAction(input: {
   preset?: DateRangePreset;
   start?: string;
   end?: string;
+  timeZone?: string;
 }) {
   try {
     const userId = await requireUserId();
     const preset = input.preset ?? "this_week";
+    const timeZone = parseTimeZone(input.timeZone);
     const range = resolveDateRange(
       preset,
       input.start ? new Date(input.start) : undefined,
-      input.end ? new Date(input.end) : undefined
+      input.end ? new Date(input.end) : undefined,
+      new Date(),
+      timeZone
     );
 
-    const result = await generateInsights(userId, range);
+    const result = await generateInsights(userId, range, timeZone);
     revalidatePath("/insights");
     revalidatePath("/dashboard");
     return { success: true as const, data: result };

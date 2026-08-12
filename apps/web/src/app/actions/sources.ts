@@ -26,7 +26,14 @@ export async function getConnectedSources() {
     return {
       success: true as const,
       data: {
-        sources,
+        sources: sources.map((source) => ({
+          ...source,
+          lastSyncedAt: source.lastSyncedAt
+            ? source.lastSyncedAt.toISOString()
+            : null,
+          createdAt: source.createdAt.toISOString(),
+          updatedAt: source.updatedAt.toISOString(),
+        })),
         githubLinked: Boolean(githubAccount),
         githubEventCount: githubEvents,
       },

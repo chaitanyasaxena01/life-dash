@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { useTransition } from "react";
 import type {
   ActivityCategory,
-  ActivitySource,
-  ActivityType,
   DateRangePreset,
 } from "@life-dash/shared";
 import {
@@ -15,11 +14,9 @@ import {
   SOURCE_LABELS,
   TYPE_LABELS,
 } from "@life-dash/shared";
-import { fetchTimeline, fetchEventDetail } from "@/app/actions/activities";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { AddActivityDialog } from "@/components/activities/add-activity-dialog";
 import { TimelineList } from "@/components/timeline/timeline-list";
-import { resolveDateRange } from "@/lib/dates";
 import {
   Select,
   SelectContent,
@@ -29,7 +26,6 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   Dialog,
@@ -41,81 +37,68 @@ import { Badge } from "@/components/ui/badge";
 import { Activity, Search, ExternalLink } from "lucide-react";
 import { format, parseISO } from "date-fns";
 
-export function TimelineClient() {
-  const [preset, setPreset] = useState<DateRangePreset>("this_week");
-  const [source, setSource] = useState<string>("all");
-  const [category, setCategory] = useState<string>("all");
-  const [type, setType] = useState<string>("all");
-  const [search, setSearch] = useState("");
-  const [events, setEvents] = useState<
-    Array<{
-      id: string;
-      title: string | null;
-      description: string | null;
-      source: string;
-      type: string;
-      category: string;
-      startedAt: Date | string;
-      url: string | null;
-      metadata: unknown;
-    }>
-  >([]);
-  const [total, setTotal] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+type TimelineEvent = {
+  id: string;
+  title: string | null;
+  description: string | null;
+  source: string;
+  type: string;
+  category: string;
+  startedAt: Date | string;
+  url: string | null;
+  metadata: unknown;
+};
+
+type EventDetail = {
+  title: string | null;
+  description: string | null;
+  source: string;
+  type: string;
+  category: string;
+  startedAt: Date | string;
+  endedAt?: Date | string | null;
+  url: string | null;
+  metadata: unknown;
+};
+
+export function TimelineClient({
+  preset,
+  source,
+  category,
+  type,
+  search,
+  selectedId,
+  events,
+  total,
+  error,
+  detail,
+}: {
+  preset: DateRangePreset;
+  source: string;
+  category: string;
+  type: string;
+  search: string;
+  selectedId: string | null;
+  events: TimelineEvent[];
+  total: number;
+  error?: string;
+  detail: EventDetail | null;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{
-    id: string;
-    title: string | null;
-    description: string | null;
-    source: string;
-    type: string;
-    category: string;
-    startedAt: Date;
-    endedAt: Date | null;
-    url: string | null;
-    metadata: unknown;
-    externalId: string;
-  } | null>(null);
 
-  const load = useCallback(() => {
-    startTransition(async () => {
-      setError(null);
-      const range = resolveDateRange(preset);
-      const result = await fetchTimeline({
-        source: source === "all" ? undefined : (source as ActivitySource),
-        category:
-          category === "all" ? undefined : (category as ActivityCategory),
-        type: type === "all" ? undefined : (type as ActivityType),
-        search: search.trim() || undefined,
-        start: range.start,
-        end: range.end,
-        page: 1,
-        pageSize: 100,
-      });
-      if (!result.success) {
-        setError(result.error);
-        return;
-      }
-      setEvents(result.data.events);
-      setTotal(result.data.total);
+  function updateParams(patch: Record<string, string | null>) {
+    const params = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) {
+      if (!value || value === "all") params.delete(key);
+      else params.set(key, value);
+    }
+    startTransition(() => {
+      router.push(`${pathname}?${params.toString()}`);
     });
-  }, [preset, source, category, type, search]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useEffect(() => {
-    if (!selectedId) return;
-    let cancelled = false;
-    fetchEventDetail(selectedId).then((res) => {
-      if (!cancelled && res.success) setDetail(res.data);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedId]);
+  }
 
   return (
     <div className="space-y-6">
@@ -127,23 +110,30 @@ export function TimelineClient() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DateRangeSelector value={preset} onChange={setPreset} />
-          <AddActivityDialog onCreated={load} />
+          <DateRangeSelector value={preset} />
+          <AddActivityDialog onCreated={() => router.refresh()} />
         </div>
       </div>
 
-      {/* Filters */}
       <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-[200px] flex-1">
+        <form
+          className="relative min-w-[200px] flex-1"
+          action={(formData) => {
+            updateParams({ q: String(formData.get("q") ?? "").trim() || null });
+          }}
+        >
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="pl-9"
+            name="q"
+            defaultValue={search}
             placeholder="Search activities…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
           />
-        </div>
-        <Select value={source} onValueChange={setSource}>
+        </form>
+        <Select
+          value={source}
+          onValueChange={(value) => updateParams({ source: value })}
+        >
           <SelectTrigger className="w-[130px]">
             <SelectValue placeholder="Source" />
           </SelectTrigger>
@@ -156,7 +146,10 @@ export function TimelineClient() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={category} onValueChange={setCategory}>
+        <Select
+          value={category}
+          onValueChange={(value) => updateParams({ category: value })}
+        >
           <SelectTrigger className="w-[140px]">
             <SelectValue placeholder="Category" />
           </SelectTrigger>
@@ -169,7 +162,10 @@ export function TimelineClient() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={type} onValueChange={setType}>
+        <Select
+          value={type}
+          onValueChange={(value) => updateParams({ type: value })}
+        >
           <SelectTrigger className="w-[130px]">
             <SelectValue placeholder="Type" />
           </SelectTrigger>
@@ -190,35 +186,25 @@ export function TimelineClient() {
         </div>
       )}
 
-      {pending && events.length === 0 ? (
-        <div className="space-y-3">
-          <Skeleton className="h-24" />
-          <Skeleton className="h-24" />
-          <Skeleton className="h-24" />
-        </div>
-      ) : events.length === 0 ? (
+      {events.length === 0 ? (
         <EmptyState
           icon={Activity}
           title="No activity found"
           description="Try a different date range or filters, or add a manual activity."
-          action={<AddActivityDialog onCreated={load} />}
+          action={<AddActivityDialog onCreated={() => router.refresh()} />}
         />
       ) : (
         <TimelineList
           events={events}
           selectedId={selectedId}
-          onSelect={setSelectedId}
+          onSelect={(id) => updateParams({ event: id })}
         />
       )}
 
-      {/* Detail dialog */}
       <Dialog
         open={!!selectedId}
-        onOpenChange={(o) => {
-          if (!o) {
-            setSelectedId(null);
-            setDetail(null);
-          }
+        onOpenChange={(open) => {
+          if (!open) updateParams({ event: null });
         }}
       >
         <DialogContent>
@@ -229,31 +215,14 @@ export function TimelineClient() {
                 : "Activity"}
             </DialogTitle>
           </DialogHeader>
-          {detail ? (
-            <DetailBody detail={detail} />
-          ) : (
-            <Skeleton className="h-32" />
-          )}
+          {detail ? <DetailBody detail={detail} /> : pending ? null : null}
         </DialogContent>
       </Dialog>
     </div>
   );
 }
 
-function DetailBody({
-  detail,
-}: {
-  detail: {
-    title: string | null;
-    description: string | null;
-    source: string;
-    type: string;
-    category: string;
-    startedAt: Date | string;
-    url: string | null;
-    metadata: unknown;
-  };
-}) {
+function DetailBody({ detail }: { detail: EventDetail }) {
   const meta =
     detail.metadata && typeof detail.metadata === "object"
       ? (detail.metadata as Record<string, unknown>)

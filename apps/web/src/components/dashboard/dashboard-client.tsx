@@ -1,20 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { DateRangePreset } from "@life-dash/shared";
-import { getDashboardData } from "@/app/actions/analytics";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { ActivityScore } from "@/components/dashboard/activity-score";
 import { CategoryBreakdown } from "@/components/dashboard/category-breakdown";
-import {
-  ActivityOverTimeChart,
-} from "@/components/dashboard/activity-chart";
+import { ActivityOverTimeChart } from "@/components/dashboard/activity-chart";
 import { GitHubMetrics } from "@/components/dashboard/github-metrics";
 import { AddActivityDialog } from "@/components/activities/add-activity-dialog";
 import { TimelineList } from "@/components/timeline/timeline-list";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Sparkles, Clock, Activity } from "lucide-react";
@@ -22,38 +17,65 @@ import { format, parseISO } from "date-fns";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
-type DashboardData = Extract<
-  Awaited<ReturnType<typeof getDashboardData>>,
-  { success: true }
->["data"];
+export type DashboardViewData = {
+  range: {
+    start: string;
+    end: string;
+    preset: DateRangePreset;
+    timeZone: string;
+  };
+  activityScore: number;
+  totalEvents: number;
+  totalDurationSeconds: number;
+  categoryBreakdown: Array<{
+    category: string;
+    count: number;
+    percent: number;
+    changePercent: number | null;
+  }>;
+  peakActivity: { start: number; end: number; label: string } | null;
+  dailyActivity: Array<{ date: string; events: number }>;
+  hourlyActivity?: Record<string, number>;
+  topRepositories?: Array<{ repository: string; events: number }>;
+  comparison?: { previousTotal: number; changePercent: number } | null;
+  githubMetrics: {
+    commits: number;
+    pullRequests: number;
+    issues: number;
+    repositories: number;
+    activeDays: number;
+    currentStreak: number;
+    longestStreak: number;
+  } | null;
+  recentInsights: Array<{
+    id: string;
+    title: string;
+    summary: string;
+    type: string;
+  }>;
+  recentEvents: Array<{
+    id: string;
+    title: string | null;
+    description: string | null;
+    source: string;
+    type: string;
+    category: string;
+    startedAt: string;
+    url: string | null;
+    metadata: unknown;
+  }>;
+};
 
 export function DashboardClient({
-  initialPreset = "this_week",
+  preset,
+  data,
+  error,
 }: {
-  initialPreset?: DateRangePreset;
+  preset: DateRangePreset;
+  data: DashboardViewData | null;
+  error?: string;
 }) {
   const router = useRouter();
-  const [preset, setPreset] = useState<DateRangePreset>(initialPreset);
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  const load = useCallback((p: DateRangePreset) => {
-    startTransition(async () => {
-      setError(null);
-      const result = await getDashboardData({ preset: p });
-      if (!result.success) {
-        setError(result.error);
-        setData(null);
-        return;
-      }
-      setData(result.data);
-    });
-  }, []);
-
-  useEffect(() => {
-    load(preset);
-  }, [preset, load]);
 
   const rangeLabel = data
     ? `${format(parseISO(data.range.start), "MMM d")} – ${format(parseISO(data.range.end), "MMM d, yyyy")}`
@@ -69,12 +91,8 @@ export function DashboardClient({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DateRangeSelector
-            value={preset}
-            onChange={setPreset}
-            rangeLabel={rangeLabel}
-          />
-          <AddActivityDialog onCreated={() => load(preset)} />
+          <DateRangeSelector value={preset} rangeLabel={rangeLabel} />
+          <AddActivityDialog onCreated={() => router.refresh()} />
         </div>
       </div>
 
@@ -84,9 +102,7 @@ export function DashboardClient({
         </div>
       )}
 
-      {pending && !data ? (
-        <DashboardSkeleton />
-      ) : data && data.totalEvents === 0 ? (
+      {data && data.totalEvents === 0 ? (
         <EmptyState
           icon={Activity}
           title="No activity found"
@@ -96,13 +112,12 @@ export function DashboardClient({
               <Button asChild variant="outline">
                 <Link href="/sources">Connect sources</Link>
               </Button>
-              <AddActivityDialog onCreated={() => load(preset)} />
+              <AddActivityDialog onCreated={() => router.refresh()} />
             </div>
           }
         />
       ) : data ? (
         <>
-          {/* Top metrics row */}
           <div className="grid gap-4 md:grid-cols-3">
             <ActivityScore score={data.activityScore} />
             <CategoryBreakdown items={data.categoryBreakdown} />
@@ -122,7 +137,7 @@ export function DashboardClient({
                       {data.peakActivity?.label ?? "—"}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Peak activity window
+                      Peak activity window ({data.range.timeZone})
                     </p>
                   </div>
                 </div>
@@ -148,7 +163,6 @@ export function DashboardClient({
             </Card>
           </div>
 
-          {/* Charts */}
           <div className="grid gap-4 lg:grid-cols-2">
             <ActivityOverTimeChart
               data={data.dailyActivity}
@@ -157,7 +171,6 @@ export function DashboardClient({
             <GitHubMetrics metrics={data.githubMetrics} />
           </div>
 
-          {/* Insights + recent timeline */}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -217,22 +230,6 @@ export function DashboardClient({
           </div>
         </>
       ) : null}
-    </div>
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-3">
-        <Skeleton className="h-48" />
-        <Skeleton className="h-48" />
-        <Skeleton className="h-48" />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Skeleton className="h-72" />
-        <Skeleton className="h-72" />
-      </div>
     </div>
   );
 }

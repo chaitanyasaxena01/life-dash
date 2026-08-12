@@ -1,9 +1,10 @@
 "use server";
 
 import { requireUserId, AuthRequiredError } from "@/lib/auth";
-import { resolveDateRange } from "@/lib/dates";
+import { parseTimeZone, resolveDateRange } from "@/lib/dates";
 import {
   getAnalyticsSnapshot,
+  getDailySeries,
   getGitHubMetrics,
   categoryStatsFromSnapshot,
 } from "@/domain/activity/analytics";
@@ -15,20 +16,25 @@ export async function getDashboardData(input: {
   preset?: DateRangePreset;
   start?: string;
   end?: string;
+  timeZone?: string;
 }) {
   try {
     const userId = await requireUserId();
     const preset = input.preset ?? "this_week";
+    const timeZone = parseTimeZone(input.timeZone);
     const range = resolveDateRange(
       preset,
       input.start ? new Date(input.start) : undefined,
-      input.end ? new Date(input.end) : undefined
+      input.end ? new Date(input.end) : undefined,
+      new Date(),
+      timeZone
     );
 
-    const [snapshot, githubMetrics, insights, recentEvents] =
+    const [snapshot, dailyActivity, githubMetrics, insights, recentEvents] =
       await Promise.all([
-        getAnalyticsSnapshot(userId, range),
-        getGitHubMetrics(userId, range),
+        getAnalyticsSnapshot(userId, range, timeZone),
+        getDailySeries(userId, range, timeZone),
+        getGitHubMetrics(userId, range, timeZone),
         listInsights(userId, 3),
         prisma.activityEvent.findMany({
           where: {
@@ -47,12 +53,14 @@ export async function getDashboardData(input: {
           start: range.start.toISOString(),
           end: range.end.toISOString(),
           preset,
+          timeZone,
         },
         activityScore: snapshot.activityScore,
         totalEvents: snapshot.totalEvents,
+        totalDurationSeconds: snapshot.totalDurationSeconds,
         categoryBreakdown: categoryStatsFromSnapshot(snapshot),
         peakActivity: snapshot.peakHours,
-        dailyActivity: snapshot.dailyActivity,
+        dailyActivity,
         hourlyActivity: snapshot.hourlyActivity,
         sourceBreakdown: snapshot.sourceBreakdown,
         typeBreakdown: snapshot.typeBreakdown,
@@ -91,6 +99,7 @@ export async function getAnalyticsData(input: {
   preset?: DateRangePreset;
   start?: string;
   end?: string;
+  timeZone?: string;
 }) {
   return getDashboardData(input);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Select,
   SelectContent,
@@ -14,15 +15,23 @@ import { CalendarDays } from "lucide-react";
 
 interface DateRangeSelectorProps {
   value: DateRangePreset;
-  onChange: (preset: DateRangePreset) => void;
   rangeLabel?: string;
 }
 
 export function DateRangeSelector({
   value,
-  onChange,
   rangeLabel,
 }: DateRangeSelectorProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  function onChange(preset: DateRangePreset) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("range", preset);
+    router.push(`${pathname}?${params.toString()}`);
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-3">
       <div className="flex items-center gap-2 text-sm text-muted-foreground">

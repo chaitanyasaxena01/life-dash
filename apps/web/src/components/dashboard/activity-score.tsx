@@ -60,7 +60,8 @@ export function ActivityScore({ score, className }: ActivityScoreProps) {
           </div>
         </div>
         <p className="mt-3 text-center text-xs text-muted-foreground">
-          Based on event volume, active days & consistency — not productivity.
+          Based on event volume, active days, consistency, and recorded duration
+          — not productivity.
         </p>
       </CardContent>
     </Card>
